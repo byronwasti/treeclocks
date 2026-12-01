@@ -88,6 +88,7 @@ impl FromStr for IdTree {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
 
     #[test]
     fn test_parse() {
@@ -104,6 +105,16 @@ mod tests {
     }
 
     #[test]
+    fn test_norm_behavior() {
+        let id = IdTree::subtree(IdTree::One, IdTree::One);
+        assert_eq!(id.to_string(), "(1, 1)".to_string());
+        let id = id.to_string().parse::<IdTree>().unwrap();
+        assert_eq!(id.to_string(), "(1, 1)".to_string());
+        let id = id.norm();
+        assert_eq!(id.to_string(), "1".to_string());
+    }
+
+    #[test]
     fn test_parse_ignores_extra_whitespace() {
         // Whitespace right after an opening paren used to be
         // mishandled; make sure it no longer trips up parsing.
@@ -117,5 +128,25 @@ mod tests {
         assert!("(0, 1".parse::<IdTree>().is_err());
         assert!("(0, 1)x".parse::<IdTree>().is_err());
         assert!("".parse::<IdTree>().is_err());
+    }
+
+    fn arb_id() -> impl Strategy<Value = IdTree> {
+        let base = any::<bool>().prop_map(|value| if value { IdTree::One } else { IdTree::Zero });
+
+        base.prop_recursive(
+            8,   // depth
+            256, // size
+            10,  // up to 10 per collection?
+            |inner| (inner.clone(), inner).prop_map(|(left, right)| IdTree::subtree(left, right)),
+        )
+    }
+
+    proptest! {
+        #[test]
+        fn proptest_parse(a in arb_id()) {
+            let string = a.to_string();
+            let parsed = string.parse::<IdTree>().unwrap();
+            assert_eq!(string, parsed.to_string());
+        }
     }
 }

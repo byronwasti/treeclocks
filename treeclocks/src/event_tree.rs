@@ -638,9 +638,9 @@ mod tests {
         assert_eq!(
             e,
             EventTree::subtree(
-                3,
-                EventTree::Leaf(0),
-                EventTree::subtree(5, EventTree::Leaf(0), EventTree::Leaf(1)),
+                1,
+                EventTree::Leaf(2),
+                EventTree::subtree(3, EventTree::Leaf(4), EventTree::Leaf(5)),
             )
         );
     }

@@ -81,21 +81,22 @@ impl FromStr for EventTree {
         if chars.next().is_some() {
             return Err(ParseEventTreeError::TrailingInput);
         }
-        Ok(tree.norm())
+        Ok(tree)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
 
     #[test]
     fn test_parse() {
         let strs = [
             ("3", "3"),
-            ("(1, 2, 3)", "(3, 0, 1)"),
+            ("(1, 2, 3)", "(1, 2, 3)"),
             ("(2, (0, 1, 0), 3)", "(2, (0, 1, 0), 3)"),
-            ("(1, 2, (3, 4, 5))", "(3, 0, (5, 0, 1))"),
+            ("(1, 2, (3, 4, 5))", "(1, 2, (3, 4, 5))"),
         ];
 
         for (s, exp) in strs {
@@ -107,7 +108,7 @@ mod tests {
     #[test]
     fn test_parse_ignores_extra_whitespace() {
         let event: EventTree = "(  1 ,  2 ,   3  )".parse().unwrap();
-        assert_eq!(format!("{event}"), "(3, 0, 1)");
+        assert_eq!(format!("{event}"), "(1, 2, 3)");
     }
 
     #[test]
@@ -115,5 +116,28 @@ mod tests {
         assert!("(1, 2, 3".parse::<EventTree>().is_err());
         assert!("".parse::<EventTree>().is_err());
         assert!("1, 2".parse::<EventTree>().is_err());
+    }
+
+    fn arb_ts() -> impl Strategy<Value = EventTree> {
+        let base = (0..100_000_000u64).prop_map(|value| EventTree::Leaf(value));
+
+        base.prop_recursive(
+            8,   // depth
+            256, // size
+            10,  // up to 10 per collection?
+            |inner| {
+                ((0..100_000_000u64), inner.clone(), inner)
+                    .prop_map(|(val, left, right)| EventTree::subtree(val, left, right))
+            },
+        )
+    }
+
+    proptest! {
+        #[test]
+        fn proptest_parse(a in arb_ts()) {
+            let string = a.to_string();
+            let parsed = string.parse::<EventTree>().unwrap();
+            assert_eq!(string, parsed.to_string());
+        }
     }
 }
