@@ -152,6 +152,39 @@ impl IdTree {
             SubTree(l, r) => EventTree::subtree(0, l.set_value(value), r.set_value(value)).norm(),
         }
     }
+
+    pub fn is_ideal(&self) -> bool {
+        let (contains_one, contains_more) = self.is_ideal_inner();
+
+        contains_one && !contains_more
+    }
+
+    // -> (Contains a One; Contains more than one One)
+    pub fn is_ideal_inner(&self) -> (bool, bool) {
+        use IdTree::*;
+        match self {
+            Zero => (false, false),
+            One => (true, false),
+            SubTree(l, r) => {
+                let (l1, lm) = l.is_ideal_inner();
+                let (r1, rm) = r.is_ideal_inner();
+                match (l1, r1) {
+                    (true, true) => (true, true),
+                    (true, false) | (false, true) => (true, lm || rm),
+                    (false, false) => (false, lm || rm),
+                }
+            }
+        }
+    }
+
+    pub fn transpose(&self, offset: &IdTree) -> Self {
+        use IdTree::*;
+        match (self, offset) {
+            (s, One) => s.clone(),
+            (_s, Zero) => Zero,
+            (s, SubTree(l, r)) => IdTree::subtree(s.transpose(l), s.transpose(r)),
+        }
+    }
 }
 
 impl std::fmt::Display for IdTree {
@@ -166,8 +199,9 @@ impl std::fmt::Display for IdTree {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
+    use proptest::prelude::*;
 
     #[test]
     fn test_fork_1() {
@@ -303,5 +337,51 @@ mod tests {
         let ids = i.fork_many(2);
         assert_eq!(&ids[0].to_string(), "(1, 0)");
         assert_eq!(&ids[1].to_string(), "(0, 1)");
+    }
+
+    #[test]
+    fn test_transpose() {
+        let i0: IdTree = "(0, (0, (1, 0)))".parse().unwrap();
+        let i1: IdTree = "((1, 0), 0)".parse().unwrap();
+
+        let i1p = i1.transpose(&i0);
+
+        assert_eq!(i1p.to_string(), "(0, (0, (((1, 0), 0), 0)))");
+    }
+
+    pub fn arb_id() -> impl Strategy<Value = IdTree> {
+        let leaf = prop_oneof![Just(IdTree::Zero), Just(IdTree::One),];
+
+        leaf.prop_recursive(8, 256, 10, |inner| {
+            prop_oneof![(inner.clone(), inner).prop_map(|(l, r)| IdTree::subtree(l, r).norm())]
+        })
+    }
+
+    proptest! {
+        #[test]
+        fn test_is_ideal(id in arb_id()) {
+            let ones_count = id.to_string().split('1').count() - 1;
+            if id.is_ideal() {
+                assert_eq!(ones_count, 1);
+            } else {
+                assert_ne!(ones_count, 1);
+            }
+        }
+    }
+
+    pub fn arb_ideal_id() -> impl Strategy<Value = IdTree> {
+        arb_id().prop_filter("one One", |id| id.is_ideal())
+    }
+
+    proptest! {
+        #[test]
+        fn really_test_transpose(a in arb_ideal_id(), b in arb_ideal_id()) {
+            let a_s = a.to_string();
+            let b_s = b.to_string();
+            let t_s = b_s.replace('1', &a_s);
+            let t = a.transpose(&b);
+
+            assert_eq!(t.to_string(), t_s);
+        }
     }
 }

@@ -79,6 +79,17 @@ impl EventTree {
         }
     }
 
+    pub fn transpose(&self, offset: &IdTree, lift: u64) -> Self {
+        match (self, offset) {
+            (_s, IdTree::Zero) => EventTree::Leaf(0),
+            (s, IdTree::One) => s.clone().lift(lift),
+            (s, IdTree::SubTree(l, r)) => {
+                // NOTE: No need to `norm()` here because its an ideal IdTree
+                EventTree::subtree(0, s.transpose(&l, lift), s.transpose(&r, lift))
+            }
+        }
+    }
+
     /// Returns an `EventTree` shaped like `self`, with every part not owned
     /// by `id` zeroed out.
     pub fn get(self, id: &IdTree) -> EventTree {
@@ -401,6 +412,7 @@ impl std::fmt::Display for EventTree {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
 
     #[test]
     fn test_joins_1() {
@@ -1068,5 +1080,44 @@ mod tests {
             diff.to_string(),
             "(0, (0, 0, (0, (0, (0, 0, (0, (0, 1, 0), 0)), 0), 0)), 0)"
         );
+    }
+
+    use crate::id_tree::tests::arb_ideal_id;
+
+    fn arb_event_tree() -> impl Strategy<Value = EventTree> {
+        let leaf = (0..10_000u64).prop_map(EventTree::Leaf);
+
+        leaf.prop_recursive(8, 256, 10, |inner| {
+            (0..10_000u64, inner.clone(), inner).prop_map(|(v, l, r)| EventTree::subtree(v, l, r))
+        })
+    }
+
+    proptest! {
+        #[test]
+        fn test_transpose(e in arb_event_tree(), i in arb_ideal_id(), lift in 0..10_000u64) {
+            let e_s = e.clone().lift(lift).to_string();
+            let empty_e = EventTree::new();
+            let i_s = empty_e.event(&i).to_string();
+            let t_s = i_s.replace('1', &e_s);
+
+            let t = e.transpose(&i, lift);
+
+            assert_eq!(t.to_string(), t_s);
+        }
+    }
+
+    proptest! {
+        #[test]
+        fn test_transpose_lift(e in arb_event_tree(), i in arb_ideal_id()) {
+            let e_s = e.to_string();
+
+            let empty_e = EventTree::new();
+            let i_s = empty_e.event(&i).to_string();
+            let t_s = i_s.replace('1', &e_s);
+
+            let t = e.transpose(&i, 0);
+
+            assert_eq!(t.to_string(), t_s);
+        }
     }
 }
