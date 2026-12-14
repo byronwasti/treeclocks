@@ -106,6 +106,33 @@ impl EventTree {
         }
     }
 
+    pub fn get_max(&self, id: &IdTree) -> Option<u64> {
+        use EventTree::*;
+        match (self, id) {
+            (_, IdTree::Zero) => None,
+            (e, IdTree::One) => Some(e.max()),
+            (Leaf(val), IdTree::SubTree(l, r)) => {
+                let lmax = Leaf(*val).get_max(l);
+                let rmax = Leaf(*val).get_max(r);
+                // TODO: I feel like there is a fancy rust trick to simplify this
+                match (lmax, rmax) {
+                    (Some(l), Some(r)) => Some(l.max(r)),
+                    (None, Some(v)) | (Some(v), None) => Some(v),
+                    (None, None) => None,
+                }
+            }
+            (SubTree(val, l0, r0), IdTree::SubTree(l1, r1)) => {
+                let lmax = l0.clone().lift(*val).get_max(l1);
+                let rmax = r0.clone().lift(*val).get_max(r1);
+                match (lmax, rmax) {
+                    (Some(l), Some(r)) => Some(l.max(r)),
+                    (None, Some(v)) | (Some(v), None) => Some(v),
+                    (None, None) => None,
+                }
+            }
+        }
+    }
+
     /// Returns the exact value at `id`, `None` if `id` points to a subtree.
     /// TODO: Also assert this is an Ideal IdTree; this only works for ideal
     ///

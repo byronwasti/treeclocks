@@ -33,6 +33,17 @@ impl<T> ItcMap<T> {
         self.timestamp = timestamp;
     }
 
+    pub fn get_with_max_timestamp(&mut self, id: &IdTree) -> Option<(u64, &T)> {
+        self.index
+            .get(id)
+            .and_then(|idx| self.data[idx].as_ref())
+            .map(|(sid, d)| {
+                assert_eq!(id, sid);
+                let ts = self.timestamp().get_max(&id).unwrap();
+                (ts, d)
+            })
+    }
+
     pub fn get(&self, id: &IdTree) -> Option<&T> {
         self.index
             .get(id)
@@ -589,6 +600,17 @@ impl fmt::Display for ItcIndex {
 pub struct Patch<T> {
     pub timestamp: EventTree,
     pub inner: Vec<(IdTree, T)>,
+}
+
+impl<T> Patch<T> {
+    pub fn transpose(&mut self, offset: &IdTree, lift: u64) {
+        self.timestamp = self.timestamp.transpose(offset, lift);
+        self.inner = self
+            .inner
+            .drain(..)
+            .map(|(id, d)| (id.transpose(offset), d))
+            .collect();
+    }
 }
 
 impl<T: fmt::Display> fmt::Display for Patch<T> {
