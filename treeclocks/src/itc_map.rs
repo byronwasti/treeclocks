@@ -629,6 +629,12 @@ impl<T: fmt::Display> fmt::Display for Patch<T> {
 mod tests {
     use super::*;
     use crate::IdTree;
+    use proptest::prelude::*;
+    use std::collections::HashSet;
+    use crate::{
+        id_tree::tests::{assert_proper_fork, arb_ideal_id},
+        event_tree::tests::arb_event_tree,
+    };
 
     /// Runs the free `compare` function and collects every `(a, b)` pair it reports, in
     /// traversal order.
@@ -1054,5 +1060,103 @@ mod tests {
             map.timestamp().to_string(),
             "(0, (0, 0, (0, (0, (0, 0, (0, (0, 13, 0), 0)), 0), 0)), 0)"
         );
+    }
+
+
+    pub fn arb_ideal_id_vec(length: usize) -> impl Strategy<Value = Vec<IdTree>> {
+        prop::collection::vec(arb_ideal_id(), length)
+    }
+
+    fn arb_update_list(max_length: usize) -> impl Strategy<Value = Vec<(IdTree, i32)>> {
+        (1..max_length)
+            .prop_flat_map(|length| {
+                (
+                    arb_ideal_id_vec(length),
+                    prop::collection::vec(1..100, length),
+                )
+            })
+            .prop_map(|(mut ids, mut vals)| {
+                ids.drain(..)
+                    .zip(vals.drain(..))
+                    .collect::<Vec<_>>()
+            })
+    }
+
+    pub fn arb_itc_map(max_splits: usize) -> impl Strategy<Value = ItcMap<u32>> {
+        (1..max_splits)
+            .prop_flat_map(|splits| {
+                (
+                    prop::collection::vec(1..u32::MAX, splits),
+                )
+            })
+            .prop_map(|(values,)| {
+                let mut map = ItcMap::new();
+
+                let id = IdTree::one();
+                let mut ids = id.fork_many(values.len());
+                for (id, val) in ids.drain(..).zip(values.iter()) {
+                    let res = map.insert(id, *val);
+                    assert!(res.is_empty());
+                }
+
+                map
+            })
+    }
+
+    proptest! {
+        #[test]
+        fn test_patch_identical(inserts in arb_update_list(100)) {
+            let mut map = ItcMap::new();
+            for (id, val) in inserts {
+                map.insert(id, val);
+            }
+
+            let patch = map.diff(&EventTree::new()).unwrap();
+            println!("{patch}");
+            if patch.inner.len() > 10 {
+                panic!("Whoops!");
+            }
+
+            let mut new_map = ItcMap::new();
+            new_map.apply(patch);
+
+            assert_eq!(map, new_map);
+        }
+    }
+
+    proptest! {
+        #[test]
+        fn test_transpose(mut map_a in arb_itc_map(32), mut map_b in arb_itc_map(32), idx in 0..32usize) {
+            let a_values: HashSet<u32> = map_a.iter().map(|(_, v)| v).copied().collect();
+            let mut b_values: HashSet<u32> = map_b.iter().map(|(_, v)| v).copied().collect();
+            // Bias towards front; doesn't matter
+            let idx_for_fork_base = idx % map_b.data.len();
+
+            // Prep map_b for split
+            let val: Option<(IdTree, u32)> = map_b.data[idx_for_fork_base].clone();
+            let val = val.unwrap();
+            let base_split_id = val.0;
+            let (lift, value) = map_b.get_with_max_timestamp(&base_split_id).unwrap();
+            let value = *value;
+            b_values.remove(&value);
+
+            // Transpose the patch
+            let mut patch = map_a.diff(&EventTree::new()).unwrap();
+            patch.transpose(&base_split_id, lift);
+
+            // Apply patch and verify
+            let (mut added, mut removed) = map_b.apply(patch);
+            let (added_ids, added_values): (Vec<IdTree>, Vec<&u32>) = added.drain(..).collect();
+            assert_proper_fork(&base_split_id, &added_ids);
+            assert_eq!(added_values.iter().copied().copied().collect::<HashSet<u32>>(), a_values);
+            assert_eq!(removed, vec![(base_split_id, value)]);
+
+            let (mut final_ids, final_values): (Vec<&IdTree>, HashSet<u32>) = map_b.iter().unzip();
+            let final_ids: Vec<IdTree> = final_ids.drain(..).cloned().collect();
+            assert_proper_fork(&IdTree::One, &final_ids);
+
+            let joined_values = a_values.union(&b_values).copied().collect();
+            assert_eq!(final_values, joined_values);
+        }
     }
 }

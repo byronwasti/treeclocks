@@ -437,9 +437,10 @@ impl std::fmt::Display for EventTree {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use proptest::prelude::*;
+    use crate::id_tree::tests::arb_ideal_id;
 
     #[test]
     fn test_joins_1() {
@@ -1109,14 +1110,16 @@ mod tests {
         );
     }
 
-    use crate::id_tree::tests::arb_ideal_id;
+    pub fn arb_event_tree_with_value(max_value: u64) -> impl Strategy<Value = EventTree> {
+        let leaf = (0..max_value).prop_map(EventTree::Leaf);
 
-    fn arb_event_tree() -> impl Strategy<Value = EventTree> {
-        let leaf = (0..10_000u64).prop_map(EventTree::Leaf);
-
-        leaf.prop_recursive(8, 256, 10, |inner| {
-            (0..10_000u64, inner.clone(), inner).prop_map(|(v, l, r)| EventTree::subtree(v, l, r))
+        leaf.prop_recursive(8, 256, 10, move |inner| {
+            (0..max_value, inner.clone(), inner).prop_map(|(v, l, r)| EventTree::subtree(v, l, r))
         })
+    }
+
+    pub fn arb_event_tree() -> impl Strategy<Value = EventTree> {
+        arb_event_tree_with_value(10_000)
     }
 
     proptest! {

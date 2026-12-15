@@ -384,4 +384,41 @@ pub mod tests {
             assert_eq!(t.to_string(), t_s);
         }
     }
+
+    pub fn assert_proper_fork(start: &IdTree, pieces: &[IdTree]) {
+            for id in pieces.iter() {
+                assert!(start.contains(&id));
+
+                // TODO: Efficiency
+                for other_id in pieces.iter().filter(|o| id != *o) {
+                    assert!(!id.overlaps(&other_id));
+                }
+            }
+
+            let joined = pieces.iter().cloned().reduce(|acc, id| acc.join(id)).unwrap();
+            assert_eq!(start, &joined);
+    }
+
+    proptest! {
+        #[test]
+        fn really_test_forking_0(a in arb_ideal_id(), splits in 1..20usize) {
+            let start = a.clone();
+            let mut forked_ids = a.fork_many(splits);
+
+            assert_proper_fork(&start, &forked_ids);
+            /*
+            for id in forked_ids.iter() {
+                assert!(start.contains(&id));
+
+                for other_id in forked_ids.iter().filter(|o| id != *o) {
+                    assert!(!id.overlaps(&other_id));
+                }
+            }
+
+            let joined = forked_ids.drain(..).reduce(|acc, id| acc.join(id)).unwrap();
+
+            assert_eq!(start, joined);
+            */
+        }
+    }
 }
